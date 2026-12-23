@@ -131,7 +131,8 @@ menu_items (const gchar *place, gchar *cwd, GPtrArray *paths)
   GList *names = NULL, *items = NULL;
 
   for (const gchar *name; dir != NULL && (name = g_dir_read_name (dir)) != NULL;)
-    names = g_list_prepend (names, g_strdup (name));
+    if (g_utf8_validate (name, -1, NULL)) /* 菜单和排序只接受 UTF-8，其他编码的名字会让 Thunar 崩溃 */
+      names = g_list_prepend (names, g_strdup (name));
   names = g_list_sort (names, (GCompareFunc) g_utf8_collate);
 
   for (GList *lp = names; lp != NULL; lp = lp->next)
