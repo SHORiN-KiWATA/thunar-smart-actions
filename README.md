@@ -29,7 +29,7 @@ sudo make install
 
 ```sh
 #!/bin/sh
-# Clipboard: image/
+# Clipboard: image/png
 wl-paste -t image/png >"$1/img_$(date +%Y-%m-%d_%H-%M-%S).png"
 ```
 
