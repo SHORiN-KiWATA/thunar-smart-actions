@@ -175,7 +175,7 @@ menu_items (const gchar *place, gchar *cwd, GPtrArray *paths)
           && is_useful (script, place))
         {
           const gchar     *label = lp->data;
-          gchar           *id = g_strconcat ("SmartActions::", label, NULL);
+          gchar           *id = g_strconcat ("SmartActions::", label, NULL), **parts, *text;
           Action          *action = g_new (Action, 1);
           ThunarxMenuItem *item;
 
@@ -188,9 +188,15 @@ menu_items (const gchar *place, gchar *cwd, GPtrArray *paths)
           for (guint n = 0; n < paths->len; n++)
             action->argv[n + 1] = g_strdup (paths->pdata[n]);
 
-          item = thunarx_menu_item_new (id, label, NULL, NULL);
+          /* GTK 把菜单文字里的 “_” 当成快捷字母的标记，写成 “__” 才会显示出来 */
+          parts = g_strsplit (label, "_", 0);
+          text = g_strjoinv ("__", parts);
+          g_strfreev (parts);
+
+          item = thunarx_menu_item_new (id, text, NULL, NULL);
           g_signal_connect_data (item, "activate", G_CALLBACK (action_run), action, action_free, 0);
           items = g_list_append (items, item);
+          g_free (text);
           g_free (id);
         }
       g_free (script);
