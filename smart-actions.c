@@ -91,7 +91,7 @@ header (const gchar *head, const gchar *key)
     {
       found += strlen (start);
       line = g_strndup (found, strcspn (found, "\n"));
-      words = g_strsplit_set (g_strstrip (line), " ", 0);
+      words = g_regex_split_simple ("\\s+", g_strstrip (line), G_REGEX_RAW, 0);
       g_free (line);
     }
   g_free (start);
@@ -101,14 +101,14 @@ header (const gchar *head, const gchar *key)
 static gboolean
 is_useful (const gchar *script, const gchar *place)
 {
-  gchar     head[1024] = "";
+  gchar     head[1024] = "\n"; /* 有了这个换行，写在第一行的条件也能找到 */
   gchar   **words, *program;
   gboolean  useful;
   FILE     *file = fopen (script, "r");
 
   if (file == NULL)
     return FALSE;
-  head[fread (head, 1, sizeof (head) - 1, file)] = '\0';
+  head[1 + fread (head + 1, 1, sizeof (head) - 2, file)] = '\0';
   fclose (file);
 
   words = header (head, "Show-On");
