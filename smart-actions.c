@@ -25,7 +25,7 @@ static void menu_provider_init (ThunarxMenuProviderIface *iface);
 THUNARX_DEFINE_TYPE_WITH_CODE (SmartActions, smart_actions, G_TYPE_OBJECT,
                                THUNARX_IMPLEMENT_INTERFACE (THUNARX_TYPE_MENU_PROVIDER, menu_provider_init))
 
-/* 剪贴板里现在有哪些类型。内容变化时才查询，只查询类型，不读取内容。 */
+/* 剪贴板里现在有哪些类型。只查询类型，不读取内容。 */
 static gchar **offered = NULL;
 
 static void
@@ -37,37 +37,38 @@ targets_received (GtkClipboard *clipboard, GdkAtom *atoms, gint n_atoms, gpointe
     offered[n] = gdk_atom_name (atoms[n]);
 }
 
+/* X11 要向复制的程序查询类型，它没有响应时不能让 Thunar 跟着卡住，所以在内容变化时异步查询。 */
 static void
 clipboard_changed (GtkClipboard *clipboard)
 {
   gtk_clipboard_request_targets (clipboard, targets_received, NULL);
 }
 
-/* Wayland 只把剪贴板告诉有焦点的窗口。直接右键没有焦点的 Thunar 时，新的内容和这次点击一起到达，
- * 上面的异步查询还没有结果，所以点击时在这里等待结果。类型已经在本机，等待不到 1 毫秒。
- * 按键时不等待：能收到按键说明已经有焦点，而等待期间会先处理后面的按键，快速输入的字母顺序会颠倒。
- * X11 上也不等待，因为类型要向复制的程序查询，那个程序没有响应时 Thunar 会一起卡住。 */
-static void
-update_on_click (void)
+/* Wayland 把类型和剪贴板一起发来，GDK 已经存在本机，convert 之后马上就能取出。不在 Wayland 上时返回 FALSE。
+ * 不能等内容变化的通知：直接右键没有焦点的 Thunar 时，通知排在这次点击后面，菜单会按上一次的剪贴板显示。
+ * 也不能用 gtk_clipboard_wait_for_targets：它会运行主循环，菜单建到一半就处理后面的点击，Thunar 会崩溃。 */
+static gboolean
+read_targets (void)
 {
 #ifdef GDK_WINDOWING_WAYLAND
-  GdkEvent     *event = gtk_get_current_event ();
-  GtkClipboard *clipboard;
-  GdkAtom      *atoms = NULL;
-  gint          n_atoms = 0;
+  static GtkWidget *requestor = NULL;
+  GdkWindow        *window;
+  guchar           *atoms = NULL;
+  gint              length;
 
-  if (event == NULL)
-    return;
-  if ((event->type == GDK_BUTTON_PRESS || event->type == GDK_BUTTON_RELEASE)
-      && GDK_IS_WAYLAND_DISPLAY (gdk_display_get_default ()))
+  if (GDK_IS_WAYLAND_DISPLAY (gdk_display_get_default ()))
     {
-      clipboard = gtk_clipboard_get (GDK_SELECTION_CLIPBOARD);
-      gtk_clipboard_wait_for_targets (clipboard, &atoms, &n_atoms);
-      targets_received (clipboard, atoms, n_atoms, NULL);
+      if (requestor == NULL)
+        requestor = gtk_invisible_new ();
+      window = gtk_widget_get_window (requestor);
+      gdk_selection_convert (window, GDK_SELECTION_CLIPBOARD, gdk_atom_intern_static_string ("TARGETS"), GDK_CURRENT_TIME);
+      length = gdk_selection_property_get (window, &atoms, NULL, NULL);
+      targets_received (NULL, (GdkAtom *) atoms, length / (gint) sizeof (GdkAtom), NULL);
       g_free (atoms);
+      return TRUE;
     }
-  gdk_event_free (event);
 #endif
+  return FALSE;
 }
 
 static gboolean
@@ -160,7 +161,7 @@ menu_items (const gchar *place, gchar *cwd, GPtrArray *paths)
   GDir  *dir = g_dir_open (scripts, 0, NULL);
   GList *names = NULL, *items = NULL;
 
-  update_on_click ();
+  read_targets ();
 
   for (const gchar *name; dir != NULL && (name = g_dir_read_name (dir)) != NULL;)
     if (g_utf8_validate (name, -1, NULL) /* 菜单和排序只接受 UTF-8，其他编码的名字会让 Thunar 崩溃 */
@@ -287,7 +288,7 @@ thunar_extension_initialize (ThunarxProviderPlugin *plugin)
 
   /* 剪贴板变化时会调用这个插件里的函数，所以加载以后不再卸载。 */
   thunarx_provider_plugin_set_resident (plugin, TRUE);
-  if (watching == 0)
+  if (!read_targets () && watching == 0)
     {
       GtkClipboard *clipboard = gtk_clipboard_get (GDK_SELECTION_CLIPBOARD);
 
