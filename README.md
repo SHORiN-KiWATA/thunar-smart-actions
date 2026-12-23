@@ -21,11 +21,11 @@ sudo make install
 
 安装后需要重新启动 Thunar：运行 `thunar -q` 退出后台的 Thunar，再重新打开即可。
 
-如果想卸载，从 AUR 安装的运行 `yay -Rns thunar-smart-actions-git`，自己编译的运行 `sudo make uninstall`。
+如果想卸载从 AUR 安装的插件，运行 `yay -Rns thunar-smart-actions-git` 即可。如果是自己编译安装的，在仓库的目录里运行 `sudo make uninstall`。
 
 ## 添加一个操作
 
-`~/.config/Thunar/actions/` 里的每个可执行文件是菜单里的一项，文件名就是菜单上显示的文字。开头的「数字-」用来排序，不会显示。例如新建文件 `1-粘贴图片`：
+`~/.config/Thunar/actions/` 里的每个可执行文件是菜单里的一项，文件名就是菜单上显示的文字。开头的「数字-」用来排序，不会显示；如果超过 9 个，需要从 `01-` 开始写，否则 `10-` 会排在 `2-` 前面。例如新建文件 `1-粘贴图片`：
 
 ```sh
 #!/bin/sh

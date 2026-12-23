@@ -1,11 +1,11 @@
-/* Thunar 右键菜单里自己的动作，用得上的时候才出现。
+/* 往 Thunar 的右键菜单里加自己的操作，并且只在用得上的时候显示。
  *
- * ~/.config/Thunar/actions/ 里每个可执行文件是一项，按文件名排序，文件名就是菜单里的字，
- * 开头的“数字-”只用来排序，不显示。什么时候出现，写在文件开头的注释里，都可以不写：
+ * ~/.config/Thunar/actions/ 里的每个可执行文件是菜单里的一项，按文件名排序，文件名就是菜单上显示的文字。
+ * 开头的“数字-”只用来排序，不会显示。什么时候显示写在文件开头的注释里，每一行都可以不写：
  *
- *   # Show-On: background folder    在空白处、在文件夹上；不写就只在空白处
- *   # Clipboard: image/             剪贴板里有这一类内容，写类型的开头
- *   # Needs: code                   装了这个程序
+ *   # Show-On: background folder    在哪里点右键时显示：空白处、选中的文件夹。没有写时只在空白处显示
+ *   # Clipboard: image/             剪贴板里有这种类型的内容时才显示，写类型的开头即可
+ *   # Needs: code                   安装了这个程序时才显示
  *
  * 在空白处运行时，参数是当前文件夹，工作目录也是它；在文件夹上运行时，参数是选中的每个文件夹。 */
 
@@ -25,7 +25,7 @@ static void menu_provider_init (ThunarxMenuProviderIface *iface);
 THUNARX_DEFINE_TYPE_WITH_CODE (SmartActions, smart_actions, G_TYPE_OBJECT,
                                THUNARX_IMPLEMENT_INTERFACE (THUNARX_TYPE_MENU_PROVIDER, menu_provider_init))
 
-/* 剪贴板里现在有哪些类型。内容变了才问一次，只问类型，不读内容。 */
+/* 剪贴板里现在有哪些类型。内容变化时才查询，只查询类型，不读取内容。 */
 static gchar **offered = NULL;
 
 static void
@@ -79,7 +79,7 @@ is_offered (const gchar *type)
   return FALSE;
 }
 
-/* 文件开头 "# <key>: a b" 里的 {a, b}；没有这一行就是 NULL。 */
+/* 返回文件开头 "# <key>: a b" 里的 {a, b}，没有这一行时返回 NULL。 */
 static gchar **
 header (const gchar *head, const gchar *key)
 {
@@ -152,7 +152,7 @@ action_run (ThunarxMenuItem *item, Action *action)
     }
 }
 
-/* paths：交给脚本的每一个路径，归这个函数释放。 */
+/* paths 是交给脚本的所有路径，由这个函数释放。 */
 static GList *
 menu_items (const gchar *place, gchar *cwd, GPtrArray *paths)
 {
@@ -228,7 +228,7 @@ folder_menu_items (ThunarxMenuProvider *provider, GtkWidget *window, ThunarxFile
   GPtrArray *paths = g_ptr_array_new_with_free_func (g_free);
   gchar     *path = file_path (folder);
 
-  if (path == NULL) /* 不在本机上，比如回收站 */
+  if (path == NULL) /* 不是本机上的文件夹，例如回收站 */
     {
       g_ptr_array_unref (paths);
       return NULL;
@@ -271,7 +271,7 @@ menu_provider_init (ThunarxMenuProviderIface *iface)
 static void smart_actions_class_init (SmartActionsClass *klass) {}
 static void smart_actions_init (SmartActions *self) {}
 
-/* Thunar 认的三个入口。 */
+/* Thunar 会调用下面三个函数。 */
 G_MODULE_EXPORT void
 thunar_extension_initialize (ThunarxProviderPlugin *plugin)
 {
@@ -285,7 +285,7 @@ thunar_extension_initialize (ThunarxProviderPlugin *plugin)
     }
   smart_actions_register_type (plugin);
 
-  /* 剪贴板会叫到这里的函数，所以装进来以后不再卸下。 */
+  /* 剪贴板变化时会调用这个插件里的函数，所以加载以后不再卸载。 */
   thunarx_provider_plugin_set_resident (plugin, TRUE);
   if (watching == 0)
     {
