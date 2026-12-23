@@ -11,6 +11,9 @@
 
 #include <string.h>
 #include <thunarx/thunarx.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 
 typedef struct { GObject parent; } SmartActions;
 typedef struct { GObjectClass parent; } SmartActionsClass;
@@ -38,6 +41,33 @@ static void
 clipboard_changed (GtkClipboard *clipboard)
 {
   gtk_clipboard_request_targets (clipboard, targets_received, NULL);
+}
+
+/* Wayland 只把剪贴板告诉有焦点的窗口。直接右键没有焦点的 Thunar 时，新的内容和这次点击一起到达，
+ * 上面的异步查询还没有结果，所以点击时在这里等待结果。类型已经在本机，等待不到 1 毫秒。
+ * 按键时不等待：能收到按键说明已经有焦点，而等待期间会先处理后面的按键，快速输入的字母顺序会颠倒。
+ * X11 上也不等待，因为类型要向复制的程序查询，那个程序没有响应时 Thunar 会一起卡住。 */
+static void
+update_on_click (void)
+{
+#ifdef GDK_WINDOWING_WAYLAND
+  GdkEvent     *event = gtk_get_current_event ();
+  GtkClipboard *clipboard;
+  GdkAtom      *atoms = NULL;
+  gint          n_atoms = 0;
+
+  if (event == NULL)
+    return;
+  if ((event->type == GDK_BUTTON_PRESS || event->type == GDK_BUTTON_RELEASE)
+      && GDK_IS_WAYLAND_DISPLAY (gdk_display_get_default ()))
+    {
+      clipboard = gtk_clipboard_get (GDK_SELECTION_CLIPBOARD);
+      gtk_clipboard_wait_for_targets (clipboard, &atoms, &n_atoms);
+      targets_received (clipboard, atoms, n_atoms, NULL);
+      g_free (atoms);
+    }
+  gdk_event_free (event);
+#endif
 }
 
 static gboolean
@@ -129,6 +159,8 @@ menu_items (const gchar *place, gchar *cwd, GPtrArray *paths)
   gchar *scripts = g_build_filename (g_get_user_config_dir (), "Thunar", "actions", NULL);
   GDir  *dir = g_dir_open (scripts, 0, NULL);
   GList *names = NULL, *items = NULL;
+
+  update_on_click ();
 
   for (const gchar *name; dir != NULL && (name = g_dir_read_name (dir)) != NULL;)
     if (g_utf8_validate (name, -1, NULL)) /* 菜单和排序只接受 UTF-8，其他编码的名字会让 Thunar 崩溃 */
