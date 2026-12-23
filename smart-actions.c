@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 /* 往 Thunar 的右键菜单里加自己的操作，并且只在用得上的时候显示。
  *
  * ~/.config/Thunar/actions/ 里的每个可执行文件是菜单里的一项，按文件名排序，文件名就是菜单上显示的文字。

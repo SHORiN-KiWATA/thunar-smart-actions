@@ -54,3 +54,7 @@ wl-paste -t image/png >"$1/img_$(date +%Y-%m-%d_%H-%M-%S).png"
 ```
 
 不满足显示条件时，快捷键也没有作用。
+
+## 许可证
+
+这个插件以 [GPL-3.0-or-later](LICENSE) 许可证发布。
