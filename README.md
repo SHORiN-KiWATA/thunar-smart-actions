@@ -6,7 +6,13 @@
 
 ## 安装
 
-`shorin-niri-git` 已经包含这个插件，不需要另外安装。如果想单独使用，可以自己编译，需要 `thunar` 和编译工具（`base-devel`）。
+在 Arch Linux 上可以从 AUR 安装：
+
+```bash
+yay -S thunar-smart-actions-git
+```
+
+在其他发行版上需要自己编译。先安装 Thunar 的开发文件、`pkg-config` 和 C 编译器，然后下载这个仓库，在仓库的目录里运行：
 
 ```bash
 make
@@ -15,7 +21,7 @@ sudo make install
 
 安装后需要重新启动 Thunar：运行 `thunar -q` 退出后台的 Thunar，再重新打开即可。
 
-如果想卸载，运行 `sudo make uninstall`。
+如果想卸载，从 AUR 安装的运行 `yay -Rns thunar-smart-actions-git`，自己编译的运行 `sudo make uninstall`。
 
 ## 添加一个操作
 
