@@ -163,7 +163,8 @@ menu_items (const gchar *place, gchar *cwd, GPtrArray *paths)
   update_on_click ();
 
   for (const gchar *name; dir != NULL && (name = g_dir_read_name (dir)) != NULL;)
-    if (g_utf8_validate (name, -1, NULL)) /* 菜单和排序只接受 UTF-8，其他编码的名字会让 Thunar 崩溃 */
+    if (g_utf8_validate (name, -1, NULL) /* 菜单和排序只接受 UTF-8，其他编码的名字会让 Thunar 崩溃 */
+        && *name != '.' && !g_str_has_suffix (name, "~")) /* 隐藏文件和编辑器留下的备份 */
       names = g_list_prepend (names, g_strdup (name));
   names = g_list_sort (names, (GCompareFunc) g_utf8_collate);
 
