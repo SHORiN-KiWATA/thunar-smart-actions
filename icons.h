@@ -112,7 +112,7 @@ icon_bounds (GdkPixbuf *pix, double scale)
 }
 
 /* One square per menu, based on the font em rather than each label's ink.
- * At 11 pt and 96 dpi this gives a 12 logical pixel icon. */
+ * At 11 pt and 96 dpi this gives a 13 logical pixel icon. */
 static gint
 menu_icon_size (GtkWidget *item)
 {
@@ -125,7 +125,7 @@ menu_icon_size (GtkWidget *item)
       double dpi = pango_cairo_context_get_resolution (ctx);
       em *= (dpi > 0 ? dpi : 96) / 72.;
     }
-  return CLAMP ((gint) (em + 0.5) - 3, 8, 22);
+  return CLAMP ((gint) (em + 0.5) - 2, 8, 22);
 }
 
 /* Mask with the current foreground at draw time. This also strips accent
