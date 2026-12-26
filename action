@@ -4,17 +4,41 @@ set -eu
 export PATH="$PATH:/usr/lib/shorin-contrib"
 mode=$1
 shift
+# A profile may prefer Foot even on systems with both terminals installed.
+terminal=kitty
+quality=2
+config=${XDG_CONFIG_HOME:-$HOME/.config}/Thunar/smart-actions.conf
+if [[ -f $config && -r $config ]]; then
+    while IFS='=' read -r key value; do
+        case "$key:$value" in
+            terminal:foot) terminal=foot ;;
+            quality:[1-9]|quality:10) quality=$value ;;
+        esac
+    done < "$config"
+fi
+if ! command -v "$terminal" >/dev/null; then
+    if command -v kitty >/dev/null; then terminal=kitty
+    elif command -v foot >/dev/null; then terminal=foot
+    else terminal=xdg-terminal-exec
+    fi
+fi
+media() {
+    local appid=$1
+    shift
+    if [[ $terminal == foot ]]; then exec foot --app-id="$appid" "$@"; fi
+    exec kitty --class "$appid" -e "$@"
+}
+
 case "$mode" in
     image|link) exec timeout 20 /usr/bin/python3 /usr/lib/thunar-smart-actions/paste.py "$mode" "$1" ;;
     paths) printf '%s\n' "$@" | wl-copy --trim-newline ;;
     terminal)
         cd -- "$1"
-        if command -v kitty >/dev/null; then exec kitty -d "$PWD"; fi
-        exec xdg-terminal-exec ;;
+        exec "$terminal" ;;
     code) exec code -- "$@" ;;
-    gif) exec kitty --class floating-term -e video2gif "$@" ;;
-    compress) exec kitty --class floating-term -e compressvideos -q 2 -p "$@" ;;
-    info) exec kitty --class media_info -e media-info "$1" ;;
+    gif) media floating-term video2gif "$@" ;;
+    compress) media floating-term compressvideos -q "$quality" -p "$@" ;;
+    info) media media_info media-info "$1" ;;
     owner) exec getown "$@" ;;
     png)
         ok=0

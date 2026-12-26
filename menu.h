@@ -131,19 +131,19 @@ defaults (GList **items, const gchar *cwd, GPtrArray *paths, GList *files)
   g_file_get_contents (xml, &uca, NULL, NULL);
 #define ADD(uid, title, icon, mode) do { if (!uca || !strstr (uca, uid)) \
     append_action (items, cwd, paths, "uca-action-" uid, title, icon, mode); } while (0)
-  gboolean kitty = installed ("kitty");
-  if (folders && paths->len == 1 && (kitty || installed ("xdg-terminal-exec")) &&
+  gboolean terminal = installed ("kitty") || installed ("foot");
+  if (folders && paths->len == 1 && (terminal || installed ("xdg-terminal-exec")) &&
       (!uca || !strstr (uca, "exo-open --working-directory %f --launch TerminalEmulator")))
     ADD ("1763109685799433-1", "在此处打开终端", "utilities-terminal", "terminal");
   if (wayland)
     ADD ("1777523758694078-1", "复制路径", "edit-copy", "paths");
   if (png)
     ADD ("1769516013413116-2", "图片转 PNG", "image-x-generic", "png");
-  if (videos && gif && kitty && installed ("video2gif") && installed ("ffmpeg"))
+  if (videos && gif && terminal && installed ("video2gif") && installed ("ffmpeg"))
     ADD ("1769514623477685-1", "视频转 GIF", "video-x-generic", "gif");
-  if (videos && kitty && installed ("compressvideos") && installed ("ffmpeg"))
+  if (videos && terminal && installed ("compressvideos") && installed ("ffmpeg"))
     ADD ("1770021157399945-1", "压缩视频", "package-x-generic", "compress");
-  if (media && paths->len == 1 && kitty && installed ("ffmpeg") && installed ("media-info"))
+  if (media && paths->len == 1 && terminal && installed ("ffmpeg") && installed ("media-info"))
     ADD ("1769424941490550-1", "多媒体信息", "dialog-information", "info");
   if (safe && foreign && installed ("getown") && installed ("pkexec"))
     ADD ("1777472832087395-1", "获取所有权", "changes-prevent", "owner");

@@ -10,13 +10,15 @@
 | 粘贴为链接 | 复制了现存本地文件或文件夹，支持多选，创建符号链接 |
 | 图片转 PNG | 全部选中项是可读的非 PNG 图片，输出目录可写。只取首帧，重名会编号 |
 | 复制路径 | Wayland 下可复制当前目录或选中的本地路径，多项分行 |
-| 在此处打开终端、VSCode | 安装了 Kitty 或 xdg-terminal-exec，或安装了 code |
-| 视频转 GIF、压缩视频、多媒体信息 | 安装 shorin-contrib-git、Kitty 和 FFmpeg。媒体信息仅针对单个音视频文件 |
+| 在此处打开终端、VSCode | 安装了 Kitty、Foot 或 xdg-terminal-exec，或安装了 code |
+| 视频转 GIF、压缩视频、多媒体信息 | 安装 shorin-contrib-git、Kitty 或 Foot，以及 FFmpeg。媒体信息仅针对单个音视频文件 |
 | 获取所有权 | 有其他用户拥有的选中项，不含符号链接，且安装 getown 和 pkexec |
 
 粘贴操作在本地文件夹空白处显示。插件检查当前剪贴板，使用 cliphist-tui 已缓存的网页图片，不会自动访问网址。检查限时约 650 毫秒，图片数据上限为 128 MiB，超时或无法识别时隐藏操作。执行时重新读取剪贴板。
 
 内置操作随包安装，不写入用户配置。旧版 Shorin 的同名脚本和同 ID 自定义动作优先，迁移时可备份并移除这些旧条目。个人脚本和其他自定义动作可以继续使用。
+
+默认优先使用 Kitty，视频压缩画质为 2。可以在 `~/.config/Thunar/smart-actions.conf` 中单独写入 `terminal=foot` 或 `quality=5`，每项一行，画质范围为 1 到 10。
 
 ## 安装
 
