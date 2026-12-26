@@ -1,0 +1,43 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+export PATH="$PATH:/usr/lib/shorin-contrib"
+mode=$1
+shift
+case "$mode" in
+    image|link) exec timeout 20 /usr/bin/python3 /usr/lib/thunar-smart-actions/paste.py "$mode" "$1" ;;
+    paths) printf '%s\n' "$@" | wl-copy --trim-newline ;;
+    terminal)
+        cd -- "$1"
+        if command -v kitty >/dev/null; then exec kitty -d "$PWD"; fi
+        exec xdg-terminal-exec ;;
+    code) exec code -- "$@" ;;
+    gif) exec kitty --class floating-term -e video2gif "$@" ;;
+    compress) exec kitty --class floating-term -e compressvideos -q 2 -p "$@" ;;
+    info) exec kitty --class media_info -e media-info "$1" ;;
+    owner) exec getown "$@" ;;
+    png)
+        ok=0
+        for f in "$@"; do
+            # Read by stdin so ImageMagick never interprets a filename as options or a scene selector.
+            [[ -f $f && ${f,,} != *.png && ${f,,} != *.apng ]] || continue
+            base=${f%/*}/${f##*/}
+            [[ ${f##*/} == ?*.* ]] && base=${f%.*}
+            tmp=$(mktemp -- "${f%/*}/.thunar-png-XXXXXXXX")
+            trap 'rm -f -- "$tmp"' EXIT
+            if magick -background none '-' -delete 1--1 png:- < "$f" > "$tmp" && [[ -s $tmp ]]; then
+                target=$base.png
+                n=0
+                while [[ -e $target || -L $target ]]; do
+                    ((++n))
+                    target="$base ($n).png"
+                done
+                if mv -nT -- "$tmp" "$target" && [[ ! -e $tmp ]]; then ((++ok)); fi
+            fi
+            rm -f -- "$tmp"
+            trap - EXIT
+        done
+        notify-send "图片转 PNG" "已转换 $ok / $# 张图片" || :
+        [[ $ok -eq $# ]] ;;
+    *) exit 2 ;;
+esac

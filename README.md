@@ -1,8 +1,22 @@
 # thunar-smart-actions
 
-> <sub>本文档由 Anthropic 的 Claude Opus 5.6 生成。</sub>
+安装后，Thunar 会按文件类型、剪贴板内容和已安装的工具显示右键菜单。插件在 Thunar 进程内开启菜单图标，在 Niri 下隐藏「设为壁纸」。其他程序的 GTK 设置不受影响。
 
-这是文件管理器 Thunar 的一个插件，可以往右键菜单里加自己的操作，并且只在用得上的时候显示。例如剪贴板里有图片时才显示 `粘贴图片`，安装了 VSCode 时才显示 `在此处打开 VSCode`。Thunar 自带的「自定义动作」只能按文件的类型决定是否显示，不能看剪贴板里有什么，也不能看程序是否安装。
+## 内置操作
+
+| 操作 | 显示条件 |
+|---|---|
+| 粘贴为图片 | Wayland 下复制了可解码的图片、图片文件、路径、文件 URI、Base64、SVG 或含图片的 HTML 和 QQ 富文本 |
+| 粘贴为链接 | 复制了现存本地文件或文件夹，支持多选，创建符号链接 |
+| 图片转 PNG | 全部选中项是可读的非 PNG 图片，输出目录可写。只取首帧，重名会编号 |
+| 复制路径 | Wayland 下可复制当前目录或选中的本地路径，多项分行 |
+| 在此处打开终端、VSCode | 安装了 Kitty 或 xdg-terminal-exec，或安装了 code |
+| 视频转 GIF、压缩视频、多媒体信息 | 安装 shorin-contrib-git、Kitty 和 FFmpeg。媒体信息仅针对单个音视频文件 |
+| 获取所有权 | 有其他用户拥有的选中项，不含符号链接，且安装 getown 和 pkexec |
+
+粘贴操作在本地文件夹空白处显示。插件检查当前剪贴板，使用 cliphist-tui 已缓存的网页图片，不会自动访问网址。检查限时约 650 毫秒，图片数据上限为 128 MiB，超时或无法识别时隐藏操作。执行时重新读取剪贴板。
+
+内置操作随包安装，不写入用户配置。旧版 Shorin 的同名脚本和同 ID 自定义动作优先，迁移时可备份并移除这些旧条目。个人脚本和其他自定义动作可以继续使用。
 
 ## 安装
 
@@ -12,7 +26,7 @@
 yay -S thunar-smart-actions-git
 ```
 
-在其他发行版上需要自己编译。先安装 Thunar 的开发文件、`pkg-config` 和 C 编译器，然后下载这个仓库，在仓库的目录里运行：
+在其他发行版上需要自己编译。先安装 Thunar 的开发文件、`pkg-config`、C 编译器、Python、Pillow、wl-clipboard、librsvg、xxhash、ImageMagick 和 libnotify，然后下载这个仓库，在仓库的目录里运行：
 
 ```bash
 make
@@ -25,12 +39,13 @@ sudo make install
 
 ## 添加一个操作
 
-`~/.config/Thunar/actions/` 里的每个可执行文件是菜单里的一项，文件名就是菜单上显示的文字。开头的「数字-」用来排序，不会显示；如果超过 9 个，需要从 `01-` 开始写，否则 `10-` 会排在 `2-` 前面。例如新建文件 `1-粘贴图片`：
+`~/.config/Thunar/actions/` 里的每个可执行文件是菜单里的一项，文件名就是菜单上显示的文字。开头的「数字-」用来排序，不会显示；如果超过 9 个，需要从 `01-` 开始写，否则 `10-` 会排在 `2-` 前面。例如新建文件 `4-打开编辑器`：
 
 ```sh
 #!/bin/sh
-# Clipboard: image/png
-wl-paste -t image/png >"$1/img_$(date +%Y-%m-%d_%H-%M-%S).png"
+# Show-On: file
+# Needs: mousepad
+exec mousepad "$@"
 ```
 
 然后运行 `chmod +x` 给它执行权限。不需要重新启动 Thunar，下一次打开右键菜单就会显示。
@@ -39,7 +54,7 @@ wl-paste -t image/png >"$1/img_$(date +%Y-%m-%d_%H-%M-%S).png"
 
 | 注释 | 作用 |
 |---|---|
-| `# Show-On: background folder` | 在哪里点右键时显示：`background` 是文件夹里的空白处，`folder` 是选中的文件夹。没有写时只在空白处显示 |
+| `# Show-On: background folder` | 在哪里点右键时显示：`background` 是文件夹里的空白处，`folder` 是选中的文件夹，`file` 是包含普通文件的选择。没有写时只在空白处显示 |
 | `# Clipboard: image/` | 剪贴板里有这种类型的内容时才显示。写类型的开头即可，例如 `text/uri-list` 是复制的文件 |
 | `# Needs: code` | 安装了这个程序时才显示 |
 
@@ -50,7 +65,7 @@ wl-paste -t image/png >"$1/img_$(date +%Y-%m-%d_%H-%M-%S).png"
 快捷键写在 `~/.config/Thunar/accels.scm` 里，名字是 `SmartActions::` 加上文件名。修改之前需要先运行 `thunar -q` 退出 Thunar，否则修改可能会被覆盖。
 
 ```scheme
-(gtk_accel_path "<Actions>/ThunarActions/SmartActions::1-粘贴图片" "<Primary><Alt>v")
+(gtk_accel_path "<Actions>/ThunarActions/SmartActions::2-粘贴图片" "<Primary><Alt>v")
 ```
 
 不满足显示条件时，快捷键也没有作用。

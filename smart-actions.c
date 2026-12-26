@@ -40,10 +40,33 @@ targets_received (GtkClipboard *clipboard, GdkAtom *atoms, gint n_atoms, gpointe
 }
 
 /* X11 要向复制的程序查询类型，它没有响应时不能让 Thunar 跟着卡住，所以在内容变化时异步查询。 */
+/* When Thunar owns the clipboard, waiting for wl-paste on the GTK
+ * thread would stall its own selection provider. Snapshot URI data
+ * asynchronously and discard late replies on ownership changes. */
+static gboolean read_targets (void);
+static guint generation;
+static gchar *own_uris;
+
+static void
+uris_received (GtkClipboard *clipboard, gchar **uris, gpointer serial)
+{
+  if (generation == GPOINTER_TO_UINT (serial) && uris)
+    {
+      gchar *list = g_strjoinv ("\n", uris);
+      if (strlen (list) < 120000)
+        own_uris = g_strdup (list);
+      g_free (list);
+    }
+}
+
 static void
 clipboard_changed (GtkClipboard *clipboard)
 {
-  gtk_clipboard_request_targets (clipboard, targets_received, NULL);
+  generation++;
+  g_clear_pointer (&own_uris, g_free);
+  if (!read_targets ()) gtk_clipboard_request_targets (clipboard, targets_received, NULL);
+  if (gtk_clipboard_get_owner (clipboard))
+    gtk_clipboard_request_uris (clipboard, uris_received, GUINT_TO_POINTER (generation));
 }
 
 /* Wayland 把类型和剪贴板一起发来，GDK 已经存在本机，convert 之后马上就能取出。不在 Wayland 上时返回 FALSE。
@@ -155,15 +178,18 @@ action_run (ThunarxMenuItem *item, Action *action)
     }
 }
 
+#include "menu.h"
+
 /* paths 是交给脚本的所有路径，由这个函数释放。 */
 static GList *
-menu_items (const gchar *place, gchar *cwd, GPtrArray *paths)
+menu_items (const gchar *place, gchar *cwd, GPtrArray *paths, GList *files)
 {
   gchar *scripts = g_build_filename (g_get_user_config_dir (), "Thunar", "actions", NULL);
   GDir  *dir = g_dir_open (scripts, 0, NULL);
   GList *names = NULL, *items = NULL;
 
   read_targets ();
+  defaults (&items, cwd, paths, files);
 
   for (const gchar *name; dir != NULL && (name = g_dir_read_name (dir)) != NULL;)
     if (g_utf8_validate (name, -1, NULL) /* 菜单和排序只接受 UTF-8，其他编码的名字会让 Thunar 崩溃 */
@@ -237,7 +263,7 @@ folder_menu_items (ThunarxMenuProvider *provider, GtkWidget *window, ThunarxFile
       return NULL;
     }
   g_ptr_array_add (paths, path);
-  return menu_items ("background", g_strdup (path), paths);
+  return menu_items ("background", g_strdup (path), paths, NULL);
 }
 
 static GList *
@@ -247,7 +273,7 @@ file_menu_items (ThunarxMenuProvider *provider, GtkWidget *window, GList *files)
 
   for (GList *lp = files; lp != NULL; lp = lp->next)
     {
-      gchar *path = thunarx_file_info_is_directory (lp->data) ? file_path (lp->data) : NULL;
+      gchar *path = file_path (lp->data);
 
       if (path == NULL)
         {
@@ -261,7 +287,10 @@ file_menu_items (ThunarxMenuProvider *provider, GtkWidget *window, GList *files)
       g_ptr_array_unref (paths);
       return NULL;
     }
-  return menu_items ("folder", g_path_get_dirname (paths->pdata[0]), paths);
+  const gchar *place = "folder";
+  for (GList *lp = files; lp; lp = lp->next)
+    if (!thunarx_file_info_is_directory (lp->data)) place = "file";
+  return menu_items (place, g_path_get_dirname (paths->pdata[0]), paths, files);
 }
 
 static void
@@ -290,10 +319,11 @@ thunar_extension_initialize (ThunarxProviderPlugin *plugin)
 
   /* 剪贴板变化时会调用这个插件里的函数，所以加载以后不再卸载。 */
   thunarx_provider_plugin_set_resident (plugin, TRUE);
-  if (!read_targets () && watching == 0)
+  if (watching == 0)
     {
       GtkClipboard *clipboard = gtk_clipboard_get (GDK_SELECTION_CLIPBOARD);
 
+      setup_menu ();
       watching = g_signal_connect (clipboard, "owner-change", G_CALLBACK (clipboard_changed), NULL);
       clipboard_changed (clipboard);
     }
