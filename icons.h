@@ -151,7 +151,7 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
     vector = (cairo_rectangle_t) { .75, 1.75, 14.5, 12.5 };
   if (!box) box = &vector;
   /* Leave space on either side of the icon for very wide glyphs. */
-  double factor = MIN (MAX (1, height - 1) / box->height, 23.0 / box->width);
+  double factor = MIN (MAX (1, height - 2) / box->height, 23.0 / box->width);
   cairo_translate (cr, x, y + height / 2.);
   cairo_scale (cr, factor, factor);
   cairo_translate (cr, -box->x - box->width / 2, -box->y - box->height / 2);
