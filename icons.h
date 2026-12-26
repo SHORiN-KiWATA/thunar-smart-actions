@@ -111,6 +111,23 @@ icon_bounds (GdkPixbuf *pix, double scale)
   return box;
 }
 
+/* One square per menu, based on the font em rather than each label's ink.
+ * At 11 pt and 96 dpi this gives a 12 logical pixel icon. */
+static gint
+menu_icon_size (GtkWidget *item)
+{
+  GtkWidget *menu = gtk_widget_get_parent (item);
+  PangoContext *ctx = gtk_widget_get_pango_context (menu ? menu : item);
+  const PangoFontDescription *font = pango_context_get_font_description (ctx);
+  double em = pango_font_description_get_size (font) / (double) PANGO_SCALE;
+  if (!pango_font_description_get_size_is_absolute (font))
+    {
+      double dpi = pango_cairo_context_get_resolution (ctx);
+      em *= (dpi > 0 ? dpi : 96) / 72.;
+    }
+  return CLAMP ((gint) (em + 0.5) - 3, 8, 22);
+}
+
 /* Mask with the current foreground at draw time. This also strips accent
  * colours from multicolour symbolic SVGs and tracks hover/disabled states. */
 static gboolean
@@ -122,6 +139,26 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
   if (!gtk_widget_translate_coordinates (child, item, 0, 0, &x, &y)) return FALSE;
   gboolean rtl = gtk_widget_get_direction (item) == GTK_TEXT_DIR_RTL;
   x = rtl ? x + gtk_widget_get_allocated_width (child) + 16 : x - 16;
+  /* In an application submenu align fallback symbols with GTK's native column. */
+  GtkWidget *parent = gtk_widget_get_parent (item);
+  if (GTK_IS_MENU (parent) && GTK_IS_MENU_ITEM (gtk_menu_get_attach_widget (GTK_MENU (parent))))
+    {
+      GList *rows = gtk_container_get_children (GTK_CONTAINER (parent));
+      G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+      for (GList *r = rows; r; r = r->next)
+        if (GTK_IS_IMAGE_MENU_ITEM (r->data))
+          {
+            GtkWidget *image = gtk_image_menu_item_get_image (GTK_IMAGE_MENU_ITEM (r->data));
+            gint ix, iy;
+            if (image && gtk_widget_translate_coordinates (image, item, 0, 0, &ix, &iy))
+              {
+                x = ix + gtk_widget_get_allocated_width (image) / 2;
+                break;
+              }
+          }
+      G_GNUC_END_IGNORE_DEPRECATIONS
+      g_list_free (rows);
+    }
   /* Center on the rendered glyphs, including the font's baseline offset. */
   if (GTK_IS_LABEL (child))
     {
@@ -150,8 +187,7 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
   if (g_str_equal (name, "copy-path"))
     vector = (cairo_rectangle_t) { .75, 1.75, 14.5, 12.5 };
   if (!box) box = &vector;
-  /* Leave space on either side of the icon for very wide glyphs. */
-  double factor = MIN (MAX (1, height - 2) / box->height, 23.0 / box->width);
+  double factor = menu_icon_size (item) / MAX (box->width, box->height);
   cairo_translate (cr, x, y + height / 2.);
   cairo_scale (cr, factor, factor);
   cairo_translate (cr, -box->x - box->width / 2, -box->y - box->height / 2);
@@ -246,6 +282,27 @@ has_artwork (GtkImage *image)
     }
 }
 
+/* Keep GAppInfo artwork and its colours. Some applications ship a much
+ * larger transparent border than others, even at the same GTK pixel size. */
+static void
+size_application_icon (GtkImage *image, gint size)
+{
+  gtk_image_set_pixel_size (image, size);
+  if (gtk_image_get_storage_type (image) != GTK_IMAGE_GICON) return;
+  GIcon *icon = NULL;
+  gtk_image_get_gicon (image, &icon, NULL);
+  GtkIconTheme *theme = gtk_icon_theme_get_for_screen (gtk_widget_get_screen (GTK_WIDGET (image)));
+  g_autoptr(GtkIconInfo) info = gtk_icon_theme_lookup_by_gicon (theme, icon, size * 3, GTK_ICON_LOOKUP_FORCE_SIZE);
+  if (!info || gtk_icon_info_is_symbolic (info)) return;
+  g_autoptr(GdkPixbuf) pix = gtk_icon_info_load_icon (info, NULL);
+  if (!visible_mask (pix)) return;
+  g_autofree cairo_rectangle_t *box = icon_bounds (pix, 1.);
+  double longest = MAX (box->width, box->height);
+  double full = MAX (gdk_pixbuf_get_width (pix), gdk_pixbuf_get_height (pix));
+  gint adjusted = (gint) (size * full / longest + 0.5);
+  gtk_image_set_pixel_size (image, MIN (adjusted, size + 4));
+}
+
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 static void
 decorate_item (GtkMenuItem *item, const gchar *label)
@@ -259,7 +316,10 @@ decorate_item (GtkMenuItem *item, const gchar *label)
     {
       GtkWidget *image = gtk_image_menu_item_get_image (GTK_IMAGE_MENU_ITEM (item));
       if (!name && GTK_IS_IMAGE (image) && has_artwork (GTK_IMAGE (image)))
-        return;
+        {
+          size_application_icon (GTK_IMAGE (image), menu_icon_size (widget));
+          return;
+        }
       if (GTK_IS_IMAGE (image) && gtk_image_get_storage_type (GTK_IMAGE (image)) == GTK_IMAGE_ICON_NAME)
         g_object_get (image, "icon-name", &original, NULL);
       gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item), NULL);
