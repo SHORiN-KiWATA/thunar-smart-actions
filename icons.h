@@ -89,6 +89,28 @@ globe (cairo_t *cr)
   cairo_stroke (cr);
 }
 
+/* The GTK icon size includes transparent padding. Measure the ink in
+ * a supersampled 16-unit canvas once, then fit it to the Pango glyphs. */
+static cairo_rectangle_t *
+icon_bounds (GdkPixbuf *pix, double scale)
+{
+  gint w = gdk_pixbuf_get_width (pix), h = gdk_pixbuf_get_height (pix);
+  gint left = w, top = h, right = 0, bottom = 0;
+  const guchar *pixels = gdk_pixbuf_read_pixels (pix);
+  for (gint y = 0; y < h; y++)
+    for (gint x = 0; x < w; x++)
+      if (pixels[y * gdk_pixbuf_get_rowstride (pix) + x * 4 + 3] > 64)
+        {
+          left = MIN (left, x);
+          top = MIN (top, y);
+          right = MAX (right, x + 1);
+          bottom = MAX (bottom, y + 1);
+        }
+  cairo_rectangle_t *box = g_new (cairo_rectangle_t, 1);
+  *box = (cairo_rectangle_t) { left / scale, top / scale, (right - left) / scale, (bottom - top) / scale };
+  return box;
+}
+
 /* Mask with the current foreground at draw time. This also strips accent
  * colours from multicolour symbolic SVGs and tracks hover/disabled states. */
 static gboolean
@@ -96,10 +118,10 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
 {
   GtkWidget *child = gtk_bin_get_child (GTK_BIN (item));
   if (!child) return FALSE;
-  gint x, y;
+  gint x, y, height = 16;
   if (!gtk_widget_translate_coordinates (child, item, 0, 0, &x, &y)) return FALSE;
   gboolean rtl = gtk_widget_get_direction (item) == GTK_TEXT_DIR_RTL;
-  x = rtl ? x + gtk_widget_get_allocated_width (child) + 6 : x - 22;
+  x = rtl ? x + gtk_widget_get_allocated_width (child) + 16 : x - 16;
   /* Center on the rendered glyphs, including the font's baseline offset. */
   if (GTK_IS_LABEL (child))
     {
@@ -109,7 +131,8 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
       pango_layout_get_pixel_extents (gtk_label_get_layout (GTK_LABEL (child)), &ink, NULL);
       GtkAllocation allocation;
       gtk_widget_get_allocation (child, &allocation);
-      y += ly - allocation.y + ink.y + (ink.height + 1) / 2 - 8;
+      if (ink.height > 0) height = ink.height;
+      y += ly - allocation.y + ink.y;
     }
   else
     y += (gtk_widget_get_allocated_height (child) - 16) / 2;
@@ -119,10 +142,21 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
   cairo_save (cr);
   cairo_new_path (cr);
   gdk_cairo_set_source_rgba (cr, &fg);
-  cairo_translate (cr, x, y);
+  const gchar *name = g_object_get_data (G_OBJECT (item), "smart-symbol");
+  const cairo_rectangle_t *box = g_object_get_data (G_OBJECT (item), "smart-bounds");
+  cairo_rectangle_t vector = { 1, 1, 14, 14 };
+  if (g_str_equal (name, "format-text-code"))
+    vector = (cairo_rectangle_t) { 0, 1.7, 16, 12.6 };
+  if (g_str_equal (name, "copy-path"))
+    vector = (cairo_rectangle_t) { .75, 1.75, 14.5, 12.5 };
+  if (!box) box = &vector;
+  /* Leave space on either side of the icon for very wide glyphs. */
+  double factor = MIN (height / box->height, 23.0 / box->width);
+  cairo_translate (cr, x, y + height / 2.);
+  cairo_scale (cr, factor, factor);
+  cairo_translate (cr, -box->x - box->width / 2, -box->y - box->height / 2);
   cairo_rectangle (cr, 0, 0, 16, 16);
   cairo_clip (cr);
-  const gchar *name = g_object_get_data (G_OBJECT (item), "smart-symbol");
   if (g_strcmp0 (name, "format-text-code") == 0)
     {
       cairo_set_line_width (cr, 1.6);
@@ -234,7 +268,7 @@ decorate_item (GtkMenuItem *item, const gchar *label)
   if (!name && !GTK_IS_IMAGE_MENU_ITEM (item)) return;
   if (!name) name = original ? original : "application-x-executable";
   GtkIconTheme *theme = gtk_icon_theme_get_for_screen (gtk_widget_get_screen (widget));
-  gint scale = gtk_widget_get_scale_factor (widget);
+  const gint scale = 4;
   const gchar *fallback = g_str_equal (name, "draw-freehand") ? "document-edit" : "application-x-executable";
   const gchar *choices[] = { name, original, fallback, "document-open" };
   for (guint i = 0; i < G_N_ELEMENTS (choices); i++)
@@ -251,6 +285,7 @@ decorate_item (GtkMenuItem *item, const gchar *label)
       g_autoptr(GdkPixbuf) pix = gtk_icon_info_load_icon (info, NULL);
       if (!visible_mask (pix)) continue;
       cairo_surface_t *mask = gdk_cairo_surface_create_from_pixbuf (pix, scale, NULL);
+      g_object_set_data_full (G_OBJECT (item), "smart-bounds", icon_bounds (pix, scale), g_free);
       g_object_set_data_full (G_OBJECT (item), "smart-mask", mask, (GDestroyNotify) cairo_surface_destroy);
       break;
     }
