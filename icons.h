@@ -125,7 +125,10 @@ menu_icon_size (GtkWidget *item)
       double dpi = pango_cairo_context_get_resolution (ctx);
       em *= (dpi > 0 ? dpi : 96) / 72.;
     }
-  return CLAMP ((gint) (em + 0.5) - 2, 8, 22);
+  /* Preserve the approved 13 px / 11 pt ratio at 96 dpi. Only round
+   * the final result, so text scaling and absolute sizes work alike. */
+  const double reference_em = 11.0 * 96.0 / 72.0;
+  return MAX (1, (gint) (em * 13.0 / reference_em + 0.5));
 }
 
 /* Mask with the current foreground at draw time. This also strips accent
@@ -138,7 +141,8 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
   gint x, y, height = 16;
   if (!gtk_widget_translate_coordinates (child, item, 0, 0, &x, &y)) return FALSE;
   gboolean rtl = gtk_widget_get_direction (item) == GTK_TEXT_DIR_RTL;
-  x = rtl ? x + gtk_widget_get_allocated_width (child) + 16 : x - 16;
+  gint offset = 16 + MAX (0, menu_icon_size (item) - 18 + 1) / 2;
+  x = rtl ? x + gtk_widget_get_allocated_width (child) + offset : x - offset;
   /* In an application submenu align fallback symbols with GTK's native column. */
   GtkWidget *parent = gtk_widget_get_parent (item);
   if (GTK_IS_MENU (parent) && GTK_IS_MENU_ITEM (gtk_menu_get_attach_widget (GTK_MENU (parent))))
@@ -307,9 +311,21 @@ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 static void
 decorate_item (GtkMenuItem *item, const gchar *label)
 {
-  if (!label || !*label || GTK_IS_CHECK_MENU_ITEM (item) ||
-      g_object_get_data (G_OBJECT (item), "smart-symbol")) return;
+  if (!label || !*label || GTK_IS_CHECK_MENU_ITEM (item)) return;
   GtkWidget *widget = GTK_WIDGET (item);
+  /* Reserve extra room when the icon outgrows the normal GTK gutter. */
+  GtkWidget *child = gtk_bin_get_child (GTK_BIN (item));
+  if (GTK_IS_LABEL (child))
+    {
+      gint old = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (child), "smart-extra"));
+      gint extra = MAX (0, menu_icon_size (widget) - 18);
+      if (old != extra)
+        {
+          gtk_widget_set_margin_start (child, MAX (0, gtk_widget_get_margin_start (child) - old) + extra);
+          g_object_set_data (G_OBJECT (child), "smart-extra", GINT_TO_POINTER (extra));
+        }
+    }
+  if (g_object_get_data (G_OBJECT (item), "smart-symbol")) return;
   const gchar *name = menu_symbol (label);
   g_autofree gchar *original = NULL;
   if (GTK_IS_IMAGE_MENU_ITEM (item))
