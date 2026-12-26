@@ -100,7 +100,19 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
   if (!gtk_widget_translate_coordinates (child, item, 0, 0, &x, &y)) return FALSE;
   gboolean rtl = gtk_widget_get_direction (item) == GTK_TEXT_DIR_RTL;
   x = rtl ? x + gtk_widget_get_allocated_width (child) + 6 : x - 22;
-  y = (gtk_widget_get_allocated_height (item) - 16) / 2;
+  /* Center on the rendered glyphs, including the font's baseline offset. */
+  if (GTK_IS_LABEL (child))
+    {
+      gint lx, ly;
+      PangoRectangle ink;
+      gtk_label_get_layout_offsets (GTK_LABEL (child), &lx, &ly);
+      pango_layout_get_pixel_extents (gtk_label_get_layout (GTK_LABEL (child)), &ink, NULL);
+      GtkAllocation allocation;
+      gtk_widget_get_allocation (child, &allocation);
+      y += ly - allocation.y + ink.y + (ink.height + 1) / 2 - 8;
+    }
+  else
+    y += (gtk_widget_get_allocated_height (child) - 16) / 2;
   GtkStyleContext *style = gtk_widget_get_style_context (item);
   GdkRGBA fg;
   gtk_style_context_get_color (style, gtk_style_context_get_state (style), &fg);
@@ -166,6 +178,40 @@ paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
   return FALSE;
 }
 
+/* App launchers come from GAppInfo. Let GTK retain the original artwork
+ * for any item we do not explicitly style, including third-party menus. */
+static gboolean
+has_artwork (GtkImage *image)
+{
+  GtkIconTheme *theme = gtk_icon_theme_get_for_screen (gtk_widget_get_screen (GTK_WIDGET (image)));
+  switch (gtk_image_get_storage_type (image))
+    {
+    case GTK_IMAGE_EMPTY:
+      return FALSE;
+    case GTK_IMAGE_PIXBUF:
+      {
+        GdkPixbuf *pix = gtk_image_get_pixbuf (image);
+        return pix && (!gdk_pixbuf_get_has_alpha (pix) || visible_mask (pix));
+      }
+    case GTK_IMAGE_ICON_NAME:
+      {
+        const gchar *name;
+        gtk_image_get_icon_name (image, &name, NULL);
+        return name && !g_str_has_prefix (name, "image-missing") && gtk_icon_theme_has_icon (theme, name);
+      }
+    case GTK_IMAGE_GICON:
+      {
+        GIcon *icon;
+        gtk_image_get_gicon (image, &icon, NULL);
+        if (!icon) return FALSE;
+        g_autoptr(GtkIconInfo) info = gtk_icon_theme_lookup_by_gicon (theme, icon, 16, 0);
+        return info != NULL;
+      }
+    default:
+      return TRUE;
+    }
+}
+
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 static void
 decorate_item (GtkMenuItem *item, const gchar *label)
@@ -178,11 +224,14 @@ decorate_item (GtkMenuItem *item, const gchar *label)
   if (GTK_IS_IMAGE_MENU_ITEM (item))
     {
       GtkWidget *image = gtk_image_menu_item_get_image (GTK_IMAGE_MENU_ITEM (item));
+      if (!name && GTK_IS_IMAGE (image) && has_artwork (GTK_IMAGE (image)))
+        return;
       if (GTK_IS_IMAGE (image) && gtk_image_get_storage_type (GTK_IMAGE (image)) == GTK_IMAGE_ICON_NAME)
         g_object_get (image, "icon-name", &original, NULL);
       gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item), NULL);
     }
   if (!name) name = application_symbol (label);
+  if (!name && !GTK_IS_IMAGE_MENU_ITEM (item)) return;
   if (!name) name = original ? original : "application-x-executable";
   GtkIconTheme *theme = gtk_icon_theme_get_for_screen (gtk_widget_get_screen (widget));
   gint scale = gtk_widget_get_scale_factor (widget);
