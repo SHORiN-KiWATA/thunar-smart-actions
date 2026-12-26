@@ -1,0 +1,211 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#pragma once
+
+/* Use the same translation domains as the providers. GTK's accel path is
+ * often NULL on context menus, including Cut, Copy and Trash. */
+static const gchar *
+menu_symbol (const gchar *label)
+{
+  static const struct { const gchar *label, *icon; } commands[] = {
+    { "Cu_t", "edit-cut" }, { "_Copy", "edit-copy" }, { "_Paste", "edit-paste" },
+    { "Mo_ve to Trash", "user-trash" }, { "_Delete", "edit-delete" },
+    { "_Rename...", "document-edit" }, { "_Properties...", "dialog-information" },
+    { "Create _Folder...", "folder-new" }, { "Create _Document", "document-new" },
+    { "Arran_ge Items", "view-sort-ascending" }, { "_Send To", "send-to" },
+    { "Ope_n With", "view-app-grid" }, { "_Open", "folder-open" },
+    { "Ope_n With Other Application...", "application-x-executable" },
+    { "Set Defa_ult Application...", "emblem-system" },
+    { "Open in new _Tab", "tab-new" }, { "Open in new _Window", "window-new" },
+    { "Ma_ke Link", "insert-link" }, { "_Add Bookmark", "bookmark-new" },
+    { "Zoom I_n", "zoom-in" }, { "Zoom _Out", "zoom-out" },
+    { "Normal Si_ze", "zoom-original" }, { "_Paste Into Folder", "edit-paste" },
+    { "粘贴为图片", "insert-image" }, { "粘贴为链接", "insert-link" },
+    { "复制路径", "copy-path" }, { "在此处打开终端", "utilities-terminal" },
+    { "在此处打开 VSCode", "format-text-code" }, { "图片转 PNG", "image-x-generic" },
+    { "视频转 GIF", "video-x-generic" }, { "压缩视频", "view-restore" },
+    { "多媒体信息", "dialog-information" }, { "获取所有权", "changes-prevent" },
+  };
+  for (guint i = 0; i < G_N_ELEMENTS (commands); i++)
+    if (g_str_equal (label, g_dgettext ("thunar", commands[i].label)))
+      return commands[i].icon;
+  if (g_str_equal (label, g_dgettext ("thunar-archive-plugin", "Create _Archive...")))
+    return "package-x-generic";
+  if (g_str_equal (label, g_dgettext ("thunar-archive-plugin", "Extract _Here")) ||
+      g_str_equal (label, g_dgettext ("thunar-archive-plugin", "_Extract To...")))
+    return "folder-download";
+  return NULL;
+}
+
+static const gchar *
+application_symbol (const gchar *label)
+{
+  static const struct { const gchar *name, *icon; } apps[] = {
+    { "code", "format-text-code" }, { "sublime", "format-text-code" },
+    { "firefox", "firefox" }, { "chrom", "chromium" }, { "browser", "web-browser" },
+    { "imv", "image-x-generic" }, { "viewer", "image-x-generic" },
+    { "upscal", "zoom-in" }, { "curtail", "zoom-out" },
+    { "satty", "document-edit" }, { "swappy", "edit-select" },
+    { "photo", "applications-graphics" }, { "vector", "draw-freehand" },
+    { "gimp", "applications-graphics" }, { "inkscape", "draw-freehand" },
+    { "mpv", "media-playback-start" }, { "vlc", "video-x-generic" },
+    { "kitty", "utilities-terminal" }, { "foot", "utilities-terminal" },
+    { "terminal", "utilities-terminal" }, { "editor", "accessories-text-editor" },
+    { "mousepad", "accessories-text-editor" }, { "kate", "accessories-text-editor" },
+    { "office", "x-office-document" }, { "pdf", "x-office-document" },
+    { "archive", "package-x-generic" }, { "zip", "package-x-generic" },
+  };
+  g_autofree gchar *lower = g_ascii_strdown (label, -1);
+  for (guint i = 0; i < G_N_ELEMENTS (apps); i++)
+    if (strstr (lower, apps[i].name)) return apps[i].icon;
+  return NULL;
+}
+
+/* Several packaged SVGs have context-fill-opacity attributes that GTK
+ * accepts but renders fully transparent. Verify the actual alpha mask. */
+static gboolean
+visible_mask (GdkPixbuf *pix)
+{
+  if (!pix || !gdk_pixbuf_get_has_alpha (pix)) return FALSE;
+  const guchar *pixels = gdk_pixbuf_read_pixels (pix);
+  guint ink = 0;
+  for (gint y = 0; y < gdk_pixbuf_get_height (pix); y++)
+    for (gint x = 0; x < gdk_pixbuf_get_width (pix); x++)
+      if (pixels[y * gdk_pixbuf_get_rowstride (pix) + 4 * x + 3] > 64 && ++ink >= 8)
+        return TRUE;
+  return FALSE;
+}
+
+static void
+globe (cairo_t *cr)
+{
+  cairo_set_line_width (cr, 1.35);
+  cairo_arc (cr, 8, 8, 6.6, 0, 2 * G_PI);
+  cairo_stroke (cr);
+  cairo_move_to (cr, 1.5, 8);
+  cairo_line_to (cr, 14.5, 8);
+  cairo_move_to (cr, 8, 1.5);
+  cairo_curve_to (cr, 4, 5, 4, 11, 8, 14.5);
+  cairo_curve_to (cr, 12, 11, 12, 5, 8, 1.5);
+  cairo_stroke (cr);
+}
+
+/* Mask with the current foreground at draw time. This also strips accent
+ * colours from multicolour symbolic SVGs and tracks hover/disabled states. */
+static gboolean
+paint_symbol (GtkWidget *item, cairo_t *cr, gpointer data)
+{
+  GtkWidget *child = gtk_bin_get_child (GTK_BIN (item));
+  if (!child) return FALSE;
+  gint x, y;
+  if (!gtk_widget_translate_coordinates (child, item, 0, 0, &x, &y)) return FALSE;
+  gboolean rtl = gtk_widget_get_direction (item) == GTK_TEXT_DIR_RTL;
+  x = rtl ? x + gtk_widget_get_allocated_width (child) + 6 : x - 22;
+  y = (gtk_widget_get_allocated_height (item) - 16) / 2;
+  GtkStyleContext *style = gtk_widget_get_style_context (item);
+  GdkRGBA fg;
+  gtk_style_context_get_color (style, gtk_style_context_get_state (style), &fg);
+  cairo_save (cr);
+  cairo_new_path (cr);
+  gdk_cairo_set_source_rgba (cr, &fg);
+  cairo_translate (cr, x, y);
+  cairo_rectangle (cr, 0, 0, 16, 16);
+  cairo_clip (cr);
+  const gchar *name = g_object_get_data (G_OBJECT (item), "smart-symbol");
+  if (g_strcmp0 (name, "format-text-code") == 0)
+    {
+      cairo_set_line_width (cr, 1.6);
+      cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+      cairo_move_to (cr, 4, 5); cairo_line_to (cr, 1, 8); cairo_line_to (cr, 4, 11);
+      cairo_move_to (cr, 12, 5); cairo_line_to (cr, 15, 8); cairo_line_to (cr, 12, 11);
+      cairo_move_to (cr, 9.5, 2.5); cairo_line_to (cr, 6.5, 13.5);
+      cairo_stroke (cr);
+    }
+  else if (g_str_equal (name, "chromium"))
+    {
+      cairo_translate (cr, 8, 8);
+      cairo_arc (cr, 0, 0, 2.5, 0, 2 * G_PI);
+      cairo_fill (cr);
+      for (gint i = 0; i < 3; i++)
+        {
+          cairo_arc (cr, 0, 0, 7, -2.5, -0.55);
+          cairo_line_to (cr, 0, -3.6);
+          cairo_arc_negative (cr, 0, 0, 3.6, -G_PI_2, -2.7);
+          cairo_fill (cr);
+          cairo_rotate (cr, 2 * G_PI / 3);
+        }
+    }
+  else if (g_str_equal (name, "web-browser"))
+    globe (cr);
+  else if (g_str_equal (name, "copy-path"))
+    {
+      cairo_set_line_width (cr, 1.5);
+      cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+      cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
+      cairo_move_to (cr, 1.5, 13.5); cairo_line_to (cr, 1.5, 2.5);
+      cairo_line_to (cr, 6, 2.5); cairo_line_to (cr, 8, 4.5);
+      cairo_line_to (cr, 14.5, 4.5); cairo_line_to (cr, 14.5, 13.5);
+      cairo_close_path (cr);
+      cairo_move_to (cr, 9, 7); cairo_line_to (cr, 7, 11);
+      cairo_stroke (cr);
+    }
+  else
+    {
+      cairo_surface_t *mask = g_object_get_data (G_OBJECT (item), "smart-mask");
+      if (mask) cairo_mask_surface (cr, mask, 0, 0);
+      else if (g_str_equal (name, "firefox")) globe (cr);
+      else
+        {
+          cairo_set_line_width (cr, 1.5);
+          cairo_rectangle (cr, 1.75, 2.75, 12.5, 10.5);
+          cairo_move_to (cr, 2, 6);
+          cairo_line_to (cr, 14, 6);
+          cairo_stroke (cr);
+        }
+    }
+  cairo_restore (cr);
+  return FALSE;
+}
+
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+static void
+decorate_item (GtkMenuItem *item, const gchar *label)
+{
+  if (!label || !*label || GTK_IS_CHECK_MENU_ITEM (item) ||
+      g_object_get_data (G_OBJECT (item), "smart-symbol")) return;
+  GtkWidget *widget = GTK_WIDGET (item);
+  const gchar *name = menu_symbol (label);
+  g_autofree gchar *original = NULL;
+  if (GTK_IS_IMAGE_MENU_ITEM (item))
+    {
+      GtkWidget *image = gtk_image_menu_item_get_image (GTK_IMAGE_MENU_ITEM (item));
+      if (GTK_IS_IMAGE (image) && gtk_image_get_storage_type (GTK_IMAGE (image)) == GTK_IMAGE_ICON_NAME)
+        g_object_get (image, "icon-name", &original, NULL);
+      gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item), NULL);
+    }
+  if (!name) name = application_symbol (label);
+  if (!name) name = original ? original : "application-x-executable";
+  GtkIconTheme *theme = gtk_icon_theme_get_for_screen (gtk_widget_get_screen (widget));
+  gint scale = gtk_widget_get_scale_factor (widget);
+  const gchar *fallback = g_str_equal (name, "draw-freehand") ? "document-edit" : "application-x-executable";
+  const gchar *choices[] = { name, original, fallback, "document-open" };
+  for (guint i = 0; i < G_N_ELEMENTS (choices); i++)
+    {
+      if (g_str_equal (name, "chromium") || g_str_equal (name, "web-browser") ||
+          g_str_equal (name, "copy-path") || g_str_equal (name, "format-text-code") ||
+          (i && g_str_equal (name, "firefox"))) break;
+      if (!choices[i]) continue;
+      g_autofree gchar *key = g_str_has_suffix (choices[i], "-symbolic")
+        ? g_strdup (choices[i]) : g_strconcat (choices[i], "-symbolic", NULL);
+      g_autoptr(GtkIconInfo) info = gtk_icon_theme_lookup_icon_for_scale (
+          theme, key, 16, scale, GTK_ICON_LOOKUP_FORCE_SIZE);
+      if (!info || !gtk_icon_info_is_symbolic (info)) continue;
+      g_autoptr(GdkPixbuf) pix = gtk_icon_info_load_icon (info, NULL);
+      if (!visible_mask (pix)) continue;
+      cairo_surface_t *mask = gdk_cairo_surface_create_from_pixbuf (pix, scale, NULL);
+      g_object_set_data_full (G_OBJECT (item), "smart-mask", mask, (GDestroyNotify) cairo_surface_destroy);
+      break;
+    }
+  g_object_set_data_full (G_OBJECT (item), "smart-symbol", g_strdup (name), g_free);
+  g_signal_connect_after (item, "draw", G_CALLBACK (paint_symbol), NULL);
+}
+G_GNUC_END_IGNORE_DEPRECATIONS

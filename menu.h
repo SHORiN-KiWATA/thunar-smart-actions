@@ -3,6 +3,8 @@
 #include <sys/stat.h>
 #define HELPER "/usr/lib/thunar-smart-actions/action"
 #define PASTE "/usr/lib/thunar-smart-actions/paste.py"
+#include "icons.h"
+static gboolean hide_wallpaper;
 
 /* Thunar's wallpaper provider belongs to the file manager package.
  * Leave its files intact and filter its menu item on Niri only. */
@@ -19,9 +21,10 @@ filter_menu (GSignalInvocationHint *hint, guint n, const GValue *args, gpointer 
           GtkMenuItem *item = GTK_MENU_ITEM (it->data);
           const gchar *path = gtk_menu_item_get_accel_path (item);
           const gchar *label = gtk_menu_item_get_label (item);
-          if ((path && g_str_has_suffix (path, "/Twp::setwallpaper")) ||
-              g_strcmp0 (label, g_dgettext ("thunar", "Set as wallpaper")) == 0)
+          if (hide_wallpaper && ((path && g_str_has_suffix (path, "/Twp::setwallpaper")) ||
+              g_strcmp0 (label, g_dgettext ("thunar", "Set as wallpaper")) == 0))
             gtk_widget_hide (GTK_WIDGET (item));
+          else decorate_item (item, label);
         }
       g_list_free (children);
     }
@@ -33,8 +36,8 @@ setup_menu (void)
 {
   const gchar *desktop = g_getenv ("XDG_CURRENT_DESKTOP");
   g_object_set (gtk_settings_get_default (), "gtk-menu-images", TRUE, NULL);
-  if (g_getenv ("NIRI_SOCKET") || (desktop && strstr (desktop, "niri")))
-    g_signal_add_emission_hook (g_signal_lookup ("show", GTK_TYPE_WIDGET), 0, filter_menu, NULL, NULL);
+  hide_wallpaper = g_getenv ("NIRI_SOCKET") || (desktop && strstr (desktop, "niri"));
+  g_signal_add_emission_hook (g_signal_lookup ("show", GTK_TYPE_WIDGET), 0, filter_menu, NULL, NULL);
 }
 
 static gboolean
